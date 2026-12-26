@@ -107,4 +107,120 @@ final class WindowClassifierTests: XCTestCase {
                                 isMinimized: false)
         XCTAssertEqual(WindowClassifier.classify(facts), .skip(.notMainWindow))
     }
+
+    func testSkipsModalDialogEvenIfStandardWindow() {
+        // 破坏点：删掉「AXModal 为 true 就跳过」，自报 AXStandardWindow 的模态弹窗会被一起放大
+        let facts = WindowFacts(subrole: "AXStandardWindow",
+                                isMain: true,
+                                parentIsApp: true,
+                                isResizable: true,
+                                cgLayer: 0,
+                                isMinimized: false,
+                                isModal: true)
+        XCTAssertEqual(WindowClassifier.classify(facts), .skip(.modal))
+    }
+
+    func testSkipsFullScreenWindow() {
+        let facts = WindowFacts(subrole: "AXStandardWindow",
+                                isMain: true,
+                                parentIsApp: true,
+                                isResizable: true,
+                                cgLayer: 0,
+                                isMinimized: false,
+                                isFullScreen: true)
+        XCTAssertEqual(WindowClassifier.classify(facts), .skip(.fullScreen))
+    }
+
+    func testSkipsNonMinimizablePopupWindow() {
+        // 破坏点：删掉「不可最小化就跳过」，禁用最小化的设置框/弹窗会被当主窗口调整尺寸
+        let facts = WindowFacts(subrole: "AXStandardWindow",
+                                isMain: true,
+                                parentIsApp: true,
+                                isResizable: true,
+                                cgLayer: 0,
+                                isMinimized: false,
+                                isMinimizable: false)
+        XCTAssertEqual(WindowClassifier.classify(facts), .skip(.notMinimizable))
+    }
+
+    func testSkipsInvisibleWindow() {
+        // 破坏点：删掉 alpha 守卫，alpha == 0 的隐藏/预热窗会被归位
+        let facts = WindowFacts(subrole: "AXStandardWindow",
+                                isMain: true,
+                                parentIsApp: true,
+                                isResizable: true,
+                                cgLayer: 0,
+                                isMinimized: false,
+                                alpha: 0.0)
+        XCTAssertEqual(WindowClassifier.classify(facts), .skip(.invisible))
+    }
+
+    func testMainOnlyScopeSkipsPopupWhenMainWindowAlreadyExists() {
+        // 破坏点：主窗已存在时，Electron/Qt 的标准窗口弹窗在 mainOnly 模式下仍被放大/搬屏
+        let facts = WindowFacts(subrole: "AXStandardWindow",
+                                isMain: true,
+                                parentIsApp: true,
+                                isResizable: true,
+                                cgLayer: 0,
+                                isMinimized: false)
+        XCTAssertEqual(
+            WindowClassifier.classify(facts, scope: .mainOnly, hasOtherManagedWindow: true),
+            .skip(.secondaryWindow)
+        )
+        // 没有其他主窗时（首次启动或关主窗后重开），正常归位
+        XCTAssertEqual(
+            WindowClassifier.classify(facts, scope: .mainOnly, hasOtherManagedWindow: false),
+            .manage
+        )
+        // 多窗模式（.all）下，即使已有主窗也继续管理
+        XCTAssertEqual(
+            WindowClassifier.classify(facts, scope: .all, hasOtherManagedWindow: true),
+            .manage
+        )
+    }
+
+    func testIsSizeConstrainedDetectsFixedAndMaxSizePopups() {
+        // 固定尺寸弹窗：请求拉大到 1536x840，实际纹丝不动
+        XCTAssertTrue(WindowClassifier.isSizeConstrained(
+            before: CGSize(width: 480, height: 360),
+            requested: CGSize(width: 1536, height: 840),
+            after: CGSize(width: 480, height: 360)
+        ))
+        // maxSize 受限弹窗：只拉大到 600x450（远小于 1536x840）
+        XCTAssertTrue(WindowClassifier.isSizeConstrained(
+            before: CGSize(width: 480, height: 360),
+            requested: CGSize(width: 1536, height: 840),
+            after: CGSize(width: 600, height: 450)
+        ))
+        // 正常主窗口（含终端字符网格对齐带来的少量像素误差）：不算受限
+        XCTAssertFalse(WindowClassifier.isSizeConstrained(
+            before: CGSize(width: 900, height: 600),
+            requested: CGSize(width: 1536, height: 840),
+            after: CGSize(width: 1528, height: 832)
+        ))
+        // 本来就差不多大，不需要明显改动：不算受限
+        XCTAssertFalse(WindowClassifier.isSizeConstrained(
+            before: CGSize(width: 1530, height: 838),
+            requested: CGSize(width: 1536, height: 840),
+            after: CGSize(width: 1530, height: 838)
+        ))
+    }
+
+    func testRuleBackwardCompatibleJSONDecodingDefaultsToMainOnly() throws {
+        // 旧版 rules.json 不含 windowScope 字段时，解码默认 effectiveWindowScope == .mainOnly
+        let json = """
+        {"bundleID":"com.bytedance.macos.feishu","appName":"飞书","scale":0.8}
+        """.data(using: .utf8)!
+        let rule = try JSONDecoder().decode(Rule.self, from: json)
+        XCTAssertNil(rule.windowScope)
+        XCTAssertEqual(rule.effectiveWindowScope, .mainOnly)
+        XCTAssertEqual(rule.summary, "80%")
+
+        let multiJSON = """
+        {"bundleID":"com.google.Chrome","appName":"Google Chrome","scale":0.8,"windowScope":"all"}
+        """.data(using: .utf8)!
+        let multiRule = try JSONDecoder().decode(Rule.self, from: multiJSON)
+        XCTAssertEqual(multiRule.effectiveWindowScope, .all)
+        XCTAssertEqual(multiRule.summary, "80% · 多窗")
+    }
 }

@@ -18,11 +18,12 @@ macOS opens almost every new window on the **main display**. With two (or more) 
 
 ScreenRules fixes this with per-app rules:
 
-- **Display rule** — an app's new windows open on the main or the secondary display
+- **Display rule** — an app's new windows open on the main or the secondary display, and auto-reapply when monitors are plugged or unplugged
 - **Size rule** — optionally resize windows to a percentage (50–100%) of the target display, centered
-- **Input source rule** — optionally switch to a chosen input method (e.g. ABC / Pinyin) every time the app is activated
-- **Once per window** — each window is placed exactly once when it appears (with a 0.25s/1s correction pass to beat apps that reposition themselves right after creation, e.g. on Dock click); afterwards you can move or resize it freely
-- Only main windows are managed — image viewers, dialogs, sheets, floating panels and IME candidate popups are never touched (a window is skipped if it declares itself not-main, hangs off another window, is not resizable, sits outside the main window layer, or is minimized)
+- **One-off window adjustment** — resize or move the current frontmost window once without saving to `rules.json`
+- **Input source rule** — optionally switch to a chosen input method (e.g. ABC / Pinyin) every time the app is activated (does not require Accessibility permission)
+- **Once per window & anti-flicker** — verifies size read-back to avoid fighting size-constrained popups; afterwards you can move or resize freely
+- **Main-window-only scope** — by default skips subsequent popups/overlays once an app already has a live main window; multi-window apps (Chrome, terminals, editors) can switch to "All standard windows" in the menu
 
 ## Install & Run
 
@@ -31,7 +32,8 @@ Requires macOS 13+ and the Swift toolchain (Xcode Command Line Tools are enough 
 ```sh
 git clone https://github.com/cc-hearts/screen-rules.git
 cd screen-rules
-./run.sh        # build + (re)launch
+./run.sh        # build + (re)launch locally
+./install.sh    # build, sign, and install to /Applications/ScreenRules.app
 ```
 
 Then grant **Accessibility permission** when prompted (System Settings → Privacy & Security → Accessibility). The app detects the grant automatically within ~1.5s — no restart needed.

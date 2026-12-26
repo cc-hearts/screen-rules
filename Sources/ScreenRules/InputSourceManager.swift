@@ -61,11 +61,13 @@ enum InputSourceManager {
     /// 还是源在但 TIS 拒绝切换（OSStatus 非 0）。
     @discardableResult
     static func select(id: String) -> InputSourceOutcome {
-        let available = enabledSources()
+        let rawSources = allSources()
+        let available = InputSourceFilter.selectable(rawSources.compactMap(facts(for:)))
+            .map { InputSourceInfo(id: $0.id, name: $0.name) }
         guard !available.isEmpty else {
             return .failed(InputSourceFailure.message(id: id, available: [], osStatus: nil))
         }
-        guard let src = allSources().first(where: { tisString($0, kTISPropertyInputSourceID) == id }) else {
+        guard let src = rawSources.first(where: { tisString($0, kTISPropertyInputSourceID) == id }) else {
             return .failed(InputSourceFailure.message(id: id, available: available, osStatus: nil))
         }
         let status = TISSelectInputSource(src)

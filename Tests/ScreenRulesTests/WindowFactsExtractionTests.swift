@@ -92,4 +92,87 @@ final class WindowFactsExtractionTests: XCTestCase {
 
         XCTAssertFalse(facts.isResizable)
     }
+
+    /// 破坏点：固定尺寸弹窗的灰掉缩放按钮（AXEnabled == false）被误判为可缩放。
+    func testDisabledZoomButtonIsNotResizable() {
+        let facts = WindowFacts.make(subrole: kAXStandardWindowSubrole as CFString,
+                                     isMain: true as CFBoolean,
+                                     parentIsApp: true,
+                                     zoomButton: AXUIElementCreateSystemWide(),
+                                     growArea: nil,
+                                     cgLayer: 0,
+                                     isMinimized: nil,
+                                     zoomButtonEnabled: kCFBooleanFalse)
+
+        XCTAssertFalse(facts.isResizable)
+        XCTAssertEqual(WindowClassifier.classify(facts), .skip(.notResizable))
+    }
+
+    /// 破坏点：AXSize 不可写时仍当成可调尺寸。
+    func testUnsettableSizeIsNotResizable() {
+        let facts = WindowFacts.make(subrole: kAXStandardWindowSubrole as CFString,
+                                     isMain: true as CFBoolean,
+                                     parentIsApp: true,
+                                     zoomButton: AXUIElementCreateSystemWide(),
+                                     growArea: nil,
+                                     cgLayer: 0,
+                                     isMinimized: nil,
+                                     isSizeSettable: false)
+
+        XCTAssertFalse(facts.isResizable)
+        XCTAssertEqual(WindowClassifier.classify(facts), .skip(.notResizable))
+    }
+
+    /// 破坏点：AXModal == true 未被读取或未跳过。
+    func testModalFlagSkipsWindow() {
+        let facts = WindowFacts.make(subrole: kAXStandardWindowSubrole as CFString,
+                                     isMain: true as CFBoolean,
+                                     parentIsApp: true,
+                                     zoomButton: AXUIElementCreateSystemWide(),
+                                     growArea: nil,
+                                     cgLayer: 0,
+                                     isMinimized: nil,
+                                     isModal: kCFBooleanTrue)
+
+        XCTAssertTrue(facts.isModal)
+        XCTAssertEqual(WindowClassifier.classify(facts), .skip(.modal))
+    }
+
+    /// 破坏点：有缩放按钮但最小化按钮缺失或被禁用时仍被当成主窗口。
+    func testDisabledOrMissingMinimizeButtonSkipsDialog() {
+        let missingMin = WindowFacts.make(subrole: kAXStandardWindowSubrole as CFString,
+                                          isMain: true as CFBoolean,
+                                          parentIsApp: true,
+                                          zoomButton: AXUIElementCreateSystemWide(),
+                                          growArea: nil,
+                                          cgLayer: 0,
+                                          isMinimized: nil,
+                                          minimizeButton: nil,
+                                          checkMinimizable: true)
+        XCTAssertEqual(WindowClassifier.classify(missingMin), .skip(.notMinimizable))
+
+        let disabledMin = WindowFacts.make(subrole: kAXStandardWindowSubrole as CFString,
+                                           isMain: true as CFBoolean,
+                                           parentIsApp: true,
+                                           zoomButton: AXUIElementCreateSystemWide(),
+                                           growArea: nil,
+                                           cgLayer: 0,
+                                           isMinimized: nil,
+                                           minimizeButton: AXUIElementCreateSystemWide(),
+                                           minimizeButtonEnabled: kCFBooleanFalse,
+                                           checkMinimizable: true)
+        XCTAssertEqual(WindowClassifier.classify(disabledMin), .skip(.notMinimizable))
+
+        let enabledMin = WindowFacts.make(subrole: kAXStandardWindowSubrole as CFString,
+                                          isMain: true as CFBoolean,
+                                          parentIsApp: true,
+                                          zoomButton: AXUIElementCreateSystemWide(),
+                                          growArea: nil,
+                                          cgLayer: 0,
+                                          isMinimized: nil,
+                                          minimizeButton: AXUIElementCreateSystemWide(),
+                                          minimizeButtonEnabled: kCFBooleanTrue,
+                                          checkMinimizable: true)
+        XCTAssertEqual(WindowClassifier.classify(enabledMin), .manage)
+    }
 }
